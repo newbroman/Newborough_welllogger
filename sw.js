@@ -1,10 +1,12 @@
 // Newborough Warren Well Logger - Service Worker
-const CACHE_NAME = 'nw-well-logger-v13';
+// (2026-12-02) a new version fetches its files fresh ({cache:'reload'}): without it, install could copy the
+// browser's HTTP-cached old index.html (GitHub Pages keeps it 10 minutes) into the new cache and keep it.
+const CACHE_NAME = 'nw-well-logger-v14';
 const ASSETS = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', event => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then(cache => cache.addAll(ASSETS)).then(() => self.skipWaiting())
+    caches.open(CACHE_NAME).then(cache => cache.addAll(ASSETS.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())
   );
 });
 self.addEventListener('activate', event => {
