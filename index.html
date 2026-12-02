@@ -1692,12 +1692,27 @@ function installPWA(){if(!_installPrompt)return;_installPrompt.prompt();_install
     document.getElementById('nwRouteLogBtn').onclick=function(){ window.nwToggleActualRoute(); };
     updateBar();
   }
+  // (2026-12-02) The Log tab's list of readings lived only in memory, so after the app was closed and reopened mid-round the
+  // bar said "6 logged" over an empty list. Put the round's saved readings back in the list (newest first); with no round
+  // under way, today's. Nothing is re-saved: the readings are read from the store they were already in.
+  function restoreSession(r){
+    try{
+      if(typeof sessionRecords==='undefined'||sessionRecords.length)return;
+      var all=loadAllReadings(), today=new Date().toDateString();
+      var mine=r?all.filter(function(x){return x.roundId===r.id;}):all.filter(function(x){return x.date&&new Date(x.date).toDateString()===today;});
+      if(!mine.length)return;
+      sessionRecords=mine.slice().sort(function(a,b){return b.id-a.id;});
+      renderSessionRecords();
+      ['exportBtn','sessionQrBtn'].forEach(function(id){var e=document.getElementById(id); if(e)e.disabled=false;});
+    }catch(e){}
+  }
   function init(){
     injectLog(); injectMap();
     kvGet('active_round').then(function(v){
       if(v&&v.status){window._nwActiveRound=v; trackOn=(v.status==='active'); updateBar(); if(typeof nwDrawTrack==='function'&&v.track)nwDrawTrack(v.track.map(function(p){return[p.lat,p.lon];}));}
       else{ try{var ls=JSON.parse(localStorage.getItem('nw_active_round')||'null'); if(ls&&ls.status){window._nwActiveRound=ls; trackOn=(ls.status==='active'); updateBar();}}catch(e){} }
-    });
+      restoreSession(window._nwActiveRound);
+    }, function(){ restoreSession(window._nwActiveRound); });
     kvGet('rounds').then(function(v){ if(Array.isArray(v))archive=v; });
   }
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init); else init();
