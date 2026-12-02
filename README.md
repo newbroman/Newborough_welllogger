@@ -158,7 +158,20 @@ Everything is static. There is no build step required to run it.
 
 When you publish an update, **bump the cache name in `sw.js`** (e.g.
 `nw-well-logger-vN`) so installed copies fetch the new version instead of
-serving the cached one.
+serving the cached one. Each time the app is opened (or brought back to the
+front) it checks for a newer version; when one has arrived, a blue bar at the
+bottom says so, and the app reloads only when **Update** is tapped – so a
+reading being typed is never lost. Saved readings are kept through updates.
+
+If the app is closed part-way through a round (by the phone, or an update), the
+Log tab lists the round's saved readings again when it reopens.
+
+### Giving the app to someone else
+
+Send them the address – **https://newbroman.github.io/Newborough_welllogger/** –
+and ask them to open it in **Chrome**, choose **Add to Home screen** (or the
+**Install** button in the app), and always start it from that icon. Each phone
+keeps its own readings; use the **Share** tab to send them on.
 
 ---
 

@@ -1457,7 +1457,25 @@ updateCount();
 </script>
 
 <script>
-if('serviceWorker' in navigator){window.addEventListener('load',()=>{navigator.serviceWorker.register('sw.js').then(r=>console.log('SW:',r.scope)).catch(e=>console.log('SW err:',e));});}
+// (2026-12-02) Updates for anyone using the app on its own (not through the Dune launcher): every opening asks for a newer
+// version; when one has arrived a bar says so, and the page reloads only when tapped – never by itself, so a reading being
+// typed is not lost. Saved readings are untouched by an update.
+function nwUpdateBar(){
+  if(document.getElementById('nwUpdBar'))return;
+  const b=document.createElement('div');b.id='nwUpdBar';
+  b.style.cssText='position:fixed;left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom));z-index:9999;background:#1565c0;color:#fff;border-radius:10px;padding:10px 12px;display:flex;gap:10px;align-items:center;font:14px system-ui,sans-serif;box-shadow:0 2px 10px rgba(0,0,0,.35)';
+  b.innerHTML='<span style="flex:1">A new version of the logger is ready. Save the reading you are on, then update. Saved readings are kept.</span><button style="background:#fff;color:#1565c0;border:0;border-radius:8px;padding:8px 12px;font-weight:600">Update</button><button aria-label="Later" style="background:none;color:#fff;border:0;font-size:18px;padding:4px 6px">✕</button>';
+  b.children[1].onclick=()=>location.reload();b.children[2].onclick=()=>b.remove();
+  document.body.appendChild(b);
+}
+if('serviceWorker' in navigator){window.addEventListener('load',()=>{
+  let had=!!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange',()=>{ if(!had){had=true;return} nwUpdateBar(); });
+  navigator.serviceWorker.register('sw.js').then(r=>{console.log('SW:',r.scope);
+    try{r.update()}catch(e){}
+    // a phone left with the app open for days still hears about an update when it is brought back
+    document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible')try{r.update()}catch(e){} });
+  }).catch(e=>console.log('SW err:',e));});}
 let _installPrompt=null;
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();_installPrompt=e;const b=document.getElementById('installBtn');if(b)b.style.display='block';});
 function installPWA(){if(!_installPrompt)return;_installPrompt.prompt();_installPrompt.userChoice.then(r=>{if(r.outcome==='accepted')showFlash('App installed ✓');_installPrompt=null;const b=document.getElementById('installBtn');if(b)b.style.display='none';});}
