@@ -675,7 +675,8 @@ async function _nwInitStore(){
 function _nwUpdateChip(){
   const c=document.getElementById('nwSaveChip');if(!c)return;
   const s=_nwSaveState;const tt=s.t?(' \u00b7 '+s.t.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})):'';
-  c.textContent=(s.ok?'\u25cf':'\u26a0')+' '+s.n+' saved'+tt;
+  // (the store's total stays in the tooltip: in the chip it read as this round's count)
+  c.textContent=(s.ok?'\u25cf all saved':'\u26a0 not saved')+tt; c.title=s.n+' readings stored on this phone';
   c.style.background=s.ok?'#1b5e20':'#b71c1c';
 }
 function _nwTodayKey(){return new Date().toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});}
@@ -966,7 +967,15 @@ function renderSessionRecords(){
   </div>`).join('');
 }
 
-function updateCount(){const n=loadAllReadings().length;document.getElementById('recordCount').textContent=n+(n===1?' record':' records');}
+// (2026-12-02) The count at the top is this round's readings (or, with no round under way, today's): the whole store, every
+// month's rounds together, read as a puzzling 109 in the middle of a round. The whole store's size is in the tooltip.
+function updateCount(){
+  const all=loadAllReadings(),r=(typeof window!=='undefined')?window._nwActiveRound:null,today=new Date().toDateString();
+  const n=r?all.filter(x=>x.roundId===r.id).length:all.filter(x=>x.date&&new Date(x.date).toDateString()===today).length;
+  const el=document.getElementById('recordCount');
+  el.textContent=n+(n===1?' reading':' readings')+(r?' this round':' today');
+  el.title=all.length+' readings stored on this phone in all';
+}
 
 // ═══════════════════════════════════════════════════
 // STATS TAB
@@ -1660,6 +1669,7 @@ function installPWA(){if(!_installPrompt)return;_installPrompt.prompt();_install
 
   // ----- UI -----
   function updateBar(){
+    if(typeof updateCount==='function')try{updateCount()}catch(e){}
     var bar=document.getElementById('nwRoundBar'); if(!bar)return;
     var r=window._nwActiveRound;
     var n=r?loadAllReadings().filter(function(x){return x.roundId===r.id;}).length:0;
