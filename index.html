@@ -296,7 +296,7 @@ canvas.alt-chart{width:100%;height:120px;border-radius:8px;display:block}
         <label>Depth to Water</label>
         <div class="unit-row">
           <input type="number" id="depth" placeholder="0" step="1" min="0" inputmode="numeric" oninput="updateWTE()"/>
-          <div class="unit-badge">cm bpt</div>
+          <div class="unit-badge" id="depthUnit">cm bpt</div>
         </div>
         <div class="wte-preview" id="wtePreview">
           <div>
@@ -540,7 +540,7 @@ const WELL_LIST=[
   {id:'fe4', lat:53.1466452, lon:-4.3755319, elev:9.13, pipe:9.19, upstand:0.06, alt:''},
   {id:'aber n', lat:53.196075, lon:-4.444842, elev:11.705, pipe:11.645, upstand:-0.060, alt:''},
   {id:'aber s', lat:53.189972, lon:-4.450752, elev:11.159, pipe:11.139, upstand:-0.020, alt:''},
-  {id:'llyn rhos', lat:53.157177, lon:-4.356114, elev:7.340, pipe:7.340, upstand:0.000, alt:''},
+  {id:'llyn rhos', lat:53.157177, lon:-4.356114, elev:7.340, pipe:7.340, upstand:0.000, alt:'', gauge:{zero:0.52, perM:10}},  // staff gauge, not a dipwell (2026-12-05)
   {id:'nf1', lat:53.156423, lon:-4.399305, elev:8.124, pipe:8.004, upstand:0.120, alt:''},
   {id:'nf2', lat:53.158292, lon:-4.399379, elev:4.457, pipe:4.387, upstand:0.070, alt:''},
   {id:'nf2b', lat:52.260039, lon:-4.350705, elev:4.676, pipe:4.536, upstand:0.140, alt:'cap'},
@@ -686,10 +686,10 @@ function exportDailySheets(){
   const recs=loadAllReadings().filter(r=>r.dateDisplay===today);
   if(!recs.length){if(typeof showFlash==='function')showFlash('No readings logged today',true);return;}
   const ymd=_nwYMD();
-  const lvl=[['date','time','wellId','fieldName','depth_m','wte_mAOD','groundElev_mAOD','pipeElev_mAOD']];
+  const lvl=[['date','time','wellId','fieldName','depth_m','wte_mAOD','groundElev_mAOD','pipeElev_mAOD','gauge_reading']];
   const gps=[['date','time','wellId','gpsLat','gpsLon','gpsAlt','gpsAcc']];
   recs.forEach(r=>{
-    lvl.push([r.dateDisplay,r.timeDisplay,r.wellId,r.fieldName||'',r.depth,r.wte,r.groundElev,r.pipeElev]);
+    lvl.push([r.dateDisplay,r.timeDisplay,r.wellId,r.fieldName||'',r.depth,r.wte,r.groundElev,r.pipeElev,r.gaugeReading??'']);
     gps.push([r.dateDisplay,r.timeDisplay,r.wellId,r.gpsLat,r.gpsLon,r.gpsAlt,r.gpsAcc]);
   });
   downloadCSV(lvl,'well-levels-'+ymd+'.csv');
@@ -859,9 +859,21 @@ wellSearch.addEventListener('keydown',e=>{
 });
 document.addEventListener('click',e=>{if(!e.target.closest('.well-selector-wrap'))closeDropdown();});
 
+// Llyn Rhos Ddu is read off a staff gauge, not dipped (2026-12-05). The entry for a gauge
+// well is the gauge reading itself (e.g. 9.7), and depth below datum (m) = zero - reading/perM,
+// the conversion the master workbook uses (0.52 - reading/10). Read as cm it put the lake 0.53 m
+// too low in Oct/Nov 2026. Every other well: the entry is cm below pipe top.
+function gaugeOf(w){ return w&&w.gauge?w.gauge:null; }
+function inputToDepth(v,w){ const g=gaugeOf(w); return g? +(g.zero - v/g.perM).toFixed(4) : v/100; }
+function setDepthUnit(w){
+  const g=gaugeOf(w), b=document.getElementById('depthUnit'), i=document.getElementById('depth');
+  if(b) b.textContent=g?'gauge':'cm bpt';
+  if(i){ i.step=g?'any':'1'; i.setAttribute('inputmode',g?'decimal':'numeric'); }
+}
 async function updateWTE(){
   if(window.NW&&NW.logHistory) NW.logHistory();
-  const _cm=parseFloat(document.getElementById('depth').value); const d=isFinite(_cm)?_cm/100:null;
+  setDepthUnit(selectedWellObj);
+  const _cm=parseFloat(document.getElementById('depth').value); const d=isFinite(_cm)?inputToDepth(_cm,selectedWellObj):null;
   const p=document.getElementById('wtePreview');
   if(d==null){p.classList.remove('show');return;}
 
@@ -912,7 +924,8 @@ function logReading(){
   // Resolve alias → canonical well ID
   const canonicalId = resolveId(wellId);
   const wellObj = wellById(wellId) || selectedWellObj;
-  const depth=parseFloat(depthStr)/100;  // input is cm below pipe top; stored in metres
+  const depth=inputToDepth(parseFloat(depthStr),wellObj);  // cm below pipe top, or a gauge reading for a gauge well; stored in metres
+  const gaugeReading=gaugeOf(wellObj)?parseFloat(depthStr):null;
   // WTE uses pipe top elevation (ground + upstand), set by updateWTE
   const pipeElev = window._currentPipeElev ?? wellObj?.pipe ?? null;
   const elevSource = window._currentElevSource ?? (pipeElev!=null?'surveyed pipe':'none');
@@ -931,7 +944,7 @@ function logReading(){
     gpsAcc:rAcc!=null?Math.round(rAcc)+'m':'N/A',
     gpsAlt:rAlt!=null?parseFloat(rAlt.toFixed(2)):null,
     gpsAltAcc:rAltAcc!=null?parseFloat(rAltAcc.toFixed(1)):null,
-    positionLocked:useLocked,elevSource:elevSource||'none',comments
+    positionLocked:useLocked,elevSource:elevSource||'none',comments,gaugeReading
   };
   const all=loadAllReadings();all.push(reading);saveAllReadings(all);
   sessionRecords.unshift(reading);
@@ -958,7 +971,7 @@ function renderSessionRecords(){
   list.innerHTML=sessionRecords.map(r=>`<div class="record-card">
     <button class="delete-btn" onclick="deleteSessionRecord(${r.id})">✕</button>
     <div class="record-top">
-      <div><div class="record-depth">${Math.round(r.depth*100)}<span> cm bpt</span></div>${r.wte!=null?`<div class="record-wte">💧 ${r.wte.toFixed(3)} m AOD</div>`:''}</div>
+      <div><div class="record-depth">${r.gaugeReading!=null?r.gaugeReading+'<span> gauge</span>':Math.round(r.depth*100)+'<span> cm bpt</span>'}</div>${r.wte!=null?`<div class="record-wte">💧 ${r.wte.toFixed(3)} m AOD</div>`:''}</div>
       <div class="record-meta"><span class="record-time">${r.timeDisplay}</span><span class="record-well">${r.wellId}</span></div>
     </div>
     <div class="record-coords">📍 ${r.gpsLat}, ${r.gpsLon}${r.gpsAcc!=='N/A'?' ±'+r.gpsAcc:''}${r.positionLocked?' 📌':''}</div>
@@ -1642,10 +1655,10 @@ function installPWA(){if(!_installPrompt)return;_installPrompt.prompt();_install
     var recs=loadAllReadings().filter(function(x){return x.roundId===r.id;});
     recs.sort(function(a,b){return String(a.date).localeCompare(String(b.date));});
     var key=r.monthKey;
-    var L1=[['date','time','month','wellId','fieldName','depth_m','wte_mAOD','groundElev_mAOD','pipeElev_mAOD']];
+    var L1=[['date','time','month','wellId','fieldName','depth_m','wte_mAOD','groundElev_mAOD','pipeElev_mAOD','gauge_reading']];
     var G1=[['date','time','month','wellId','gpsLat','gpsLon','gpsAlt','gpsAcc']];
     recs.forEach(function(x){
-      L1.push([x.dateDisplay,x.timeDisplay,x.month||key,x.wellId,x.fieldName||'',x.depth,x.wte,x.groundElev,x.pipeElev]);
+      L1.push([x.dateDisplay,x.timeDisplay,x.month||key,x.wellId,x.fieldName||'',x.depth,x.wte,x.groundElev,x.pipeElev,(x.gaugeReading!=null?x.gaugeReading:'')]);
       G1.push([x.dateDisplay,x.timeDisplay,x.month||key,x.wellId,x.gpsLat,x.gpsLon,x.gpsAlt,x.gpsAcc]);
     });
     dl(L1.map(function(row){return row.map(csvEsc).join(',');}).join('\n'),'well-levels-'+key+'.csv');
@@ -4509,10 +4522,10 @@ function exportRound(dateDisplay){
   const recs=loadAllReadings().filter(r=>r.dateDisplay===dateDisplay);
   if(!recs.length){showFlash('No readings for that round',true);return;}
   const ymds=ymd(recs[0].date);
-  const lvl=[['date','time','wellId','fieldName','depth_bpt_cm','depth_bpt_m','depth_bgl_m','wte_mAOD','groundElev_mAOD','pipeElev_mAOD']];
+  const lvl=[['date','time','wellId','fieldName','depth_bpt_cm','depth_bpt_m','depth_bgl_m','wte_mAOD','groundElev_mAOD','pipeElev_mAOD','gauge_reading']];
   const gps=[['date','time','wellId','gpsLat','gpsLon','gpsAlt','gpsAcc']];
   recs.forEach(r=>{ const up=upstandOf(r.wellId.toLowerCase());
-    lvl.push([r.dateDisplay,r.timeDisplay,r.wellId,r.fieldName||'',Math.round(r.depth*100),r.depth,+(r.depth-up).toFixed(3),r.wte,r.groundElev,r.pipeElev]);
+    lvl.push([r.dateDisplay,r.timeDisplay,r.wellId,r.fieldName||'',Math.round(r.depth*100),r.depth,+(r.depth-up).toFixed(3),r.wte,r.groundElev,r.pipeElev,r.gaugeReading??'']);
     gps.push([r.dateDisplay,r.timeDisplay,r.wellId,r.gpsLat,r.gpsLon,r.gpsAlt,r.gpsAcc]); });
   downloadCSV(lvl,'well-levels-'+ymds+'.csv');
   setTimeout(()=>downloadCSV(gps,'well-gps-'+ymds+'.csv'),500);
